@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox,
 
 HIST = 60  # samples (1/s)
 W, H = 380, 282       # logical layout size
-S = 0.9                # overall scale: window is W*S x H*S
+S = 0.85               # overall scale: window is W*S x H*S
 CFG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "powermon")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "powermon")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
