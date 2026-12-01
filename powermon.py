@@ -26,7 +26,8 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox,
                                QMenu, QSystemTrayIcon, QWidget)
 
 HIST = 60  # samples (1/s)
-W, H = 420, 282
+W, H = 380, 282       # logical layout size
+S = 0.9                # overall scale: window is W*S x H*S
 CFG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "powermon")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "powermon")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
@@ -172,7 +173,7 @@ class Powermon(QWidget):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnBottomHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle("powermon")
-        self.resize(W, H)
+        self.resize(round(W * S), round(H * S))
         self.cfg = cfg
         self.bg_alpha = 90
         self.cpu_files = find_cpu_energy()
@@ -371,7 +372,8 @@ class Powermon(QWidget):
 
     def row(self, p, x, y, w, label, kwh, cost):
         self.text(p, x, y, label, QColor("#cccccc"), size=9)
-        self.text(p, x + 50, y, f"{kwh:7.2f} kWh", bold=True, size=9)
+        num = f"{kwh:.0f}" if kwh >= 1000 else f"{kwh:.1f}" if kwh >= 100 else f"{kwh:.2f}"
+        self.text(p, x + 54, y, f"{num:>5}", bold=True, size=9)
         self.text(p, 0, y, cost, QColor("#ffcf5c"), bold=True, size=9,
                   align=Qt.AlignRight, width=x + w)
 
@@ -388,11 +390,12 @@ class Powermon(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
+        p.scale(S, S)
         pw = self.p
         wall = pw["wall"]
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(10, 12, 18, self.bg_alpha))
-        p.drawRoundedRect(QRectF(0, 0, W, self.height()), 14, 14)
+        p.drawRoundedRect(QRectF(0, 0, W, self.height() / S), 14, 14)
 
         cw = (W - 42) // 2            # column width
         lx, rx = 14, 14 + cw + 14     # left / right column x
@@ -410,9 +413,9 @@ class Powermon(QWidget):
         y = 56
         self.section(p, lx, y, cw, "POWER NOW")
         col = self.watt_color(wall)
-        self.text(p, lx, y + 30, f"{wall:4.0f} W", col, bold=True, size=20)
+        self.text(p, lx, y + 30, f"{wall:.0f} W", col, bold=True, size=18)
         self.text(p, 0, y + 30, f"{self.money(self.cost(wall / 1000))}/h", QColor("#ffcf5c"),
-                  bold=True, size=12, align=Qt.AlignRight, width=lx + cw)
+                  bold=True, size=11, align=Qt.AlignRight, width=lx + cw)
         self.spark(p, lx, y + 44, cw, 38, self.hist, col, max(max(self.hist), 100.0))
 
         # right: breakdown
@@ -431,8 +434,8 @@ class Powermon(QWidget):
 
         # usage / projection
         y = 156
-        self.section(p, lx, y, cw, "USAGE")
-        self.section(p, rx, y, cw, "IF LEFT ON")
+        self.section(p, lx, y, cw, "USAGE  kWh")
+        self.section(p, rx, y, cw, "IF LEFT ON  kWh")
         for i, (label, kwh) in enumerate((("Today", self.usage.get(date.today().isoformat(), 0.0)),
                                           ("Session", self.session_kwh),
                                           ("Month", self.month_kwh()))):
@@ -465,9 +468,9 @@ class Powermon(QWidget):
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
-        if self.btn_rect.contains(e.position()):
+        if self.btn_rect.contains(e.position() / S):
             self.settings()
-        elif self.eco_rect.contains(e.position()):
+        elif self.eco_rect.contains(e.position() / S):
             self.toggle_eco()
         elif self.windowHandle():
             self.windowHandle().startSystemMove()
