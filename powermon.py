@@ -27,6 +27,12 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox,
 
 HIST = 60  # samples (1/s)
 W, H = 380, 282       # logical layout size
+# --pin CORNER: place the overlay exactly in a screen corner. Desktops (and every
+# Wayland compositor) decide where normal windows go, so a pinned overlay runs as an
+# unmanaged X11 (XWayland) window: drawn exactly where it asks, but above other windows.
+CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
+PIN = None            # one of CORNERS, or None for a normal window
+PIN_MARGIN = 16       # px from the screen edges (inside panels)
 S = 0.85               # overall scale: window is W*S x H*S
 CFG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "powermon")
 DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "powermon")
@@ -190,6 +196,10 @@ class Powermon(QWidget):
         super().__init__()
         self.demo = demo
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnBottomHint | Qt.Tool)
+        self.pin_corner = PIN
+        self._drag = None   # pinned: cursor offset while dragging by hand
+        if self.pin_corner:
+            self.setWindowFlag(Qt.X11BypassWindowManagerHint, True)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle("powermon")
         self.resize(round(W * S), round(H * S))
@@ -492,8 +502,26 @@ class Powermon(QWidget):
             self.settings()
         elif self.eco_rect.contains(e.position() / S):
             self.toggle_eco()
+        elif self.pin_corner:
+            # no window manager to move an unmanaged window: drag by hand
+            self._drag = e.globalPosition().toPoint() - self.pos()
         elif self.windowHandle():
             self.windowHandle().startSystemMove()
+
+    def mouseMoveEvent(self, e):
+        if self._drag is not None:
+            self.move(e.globalPosition().toPoint() - self._drag)
+
+    def mouseReleaseEvent(self, e):
+        self._drag = None
+
+    def pin(self):
+        """Move to the --pin corner of the screen's free area (panels excluded)."""
+        geo = (self.screen() or QApplication.primaryScreen()).availableGeometry()
+        c, m = self.pin_corner, PIN_MARGIN
+        x = geo.left() + m if c.endswith("left") else geo.right() + 1 - m - self.width()
+        y = geo.top() + m if c.startswith("top") else geo.bottom() + 1 - m - self.height()
+        self.move(x, y)
 
     def contextMenuEvent(self, e):
         m = QMenu(self)
@@ -568,12 +596,21 @@ class Powermon(QWidget):
 
 
 def main():
+    global PIN, PIN_MARGIN
     if not sys.platform.startswith("linux"):
         sys.exit("Linux Powermon only runs on Linux.")
     ap = argparse.ArgumentParser(description="Transparent electricity-cost overlay (Linux only).")
     ap.add_argument("--demo", action="store_true", help="fake data, no saving (screenshots)")
     ap.add_argument("--setup", action="store_true", help="re-ask tariff settings at start")
+    ap.add_argument("--pin", nargs="?", const="bottom-right", choices=CORNERS, metavar="CORNER",
+                    help="pin to a screen corner as an overlay above other windows (uses X11 / "
+                         "XWayland): " + ", ".join(CORNERS) + " (default bottom-right)")
+    ap.add_argument("--margin", type=int, default=PIN_MARGIN, metavar="PX",
+                    help=f"with --pin: distance from the screen edges (default {PIN_MARGIN})")
     args, qt_args = ap.parse_known_args()
+    PIN, PIN_MARGIN = args.pin, args.margin
+    if PIN and os.environ.get("DISPLAY"):
+        os.environ["QT_QPA_PLATFORM"] = "xcb"   # position requests only work on X11
     app = QApplication([sys.argv[0]] + qt_args)
     app.setApplicationName("powermon")
     app.setDesktopFileName("powermon")
@@ -593,6 +630,8 @@ def main():
     w = Powermon(cfg, demo=args.demo)
     if not args.demo:
         app.aboutToQuit.connect(w.save)
+    if PIN:
+        w.pin()
     w.show()
     sys.exit(app.exec())
 

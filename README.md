@@ -95,6 +95,8 @@ python3 powermon.py                         # try it: asks for your unit rate on
 powermon                # run (asks for your tariff the first time)
 powermon --setup        # ask for the tariff again
 powermon --demo         # fake data, nothing is saved (for screenshots)
+powermon --pin          # pin to the bottom-right corner (or: --pin top-left, top-right, bottom-left)
+powermon --pin --margin 24   # ... 24 px from the screen edges (default 16)
 ```
 
 The first-run dialog asks for:
@@ -107,6 +109,10 @@ The first-run dialog asks for:
 Your bill may also have a daily standing charge. Powermon ignores it, because it doesn't depend on usage.
 
 ## Positioning (important on Wayland)
+
+**Any desktop: `--pin [CORNER]`.** Places the overlay exactly in a screen corner (`top-left`, `top-right`, `bottom-left`, `bottom-right`; default `bottom-right`), `--margin` px inside the panels. To do that it runs as an unmanaged X11 window (through XWayland on Wayland), so it stays **above** other windows rather than below them, and has no taskbar entry. Drag it to move it for the session; it returns to the corner on restart. Needs X11 or XWayland, and `libxcb-cursor0`. To start pinned at login: `./install.sh --autostart --pin bottom-right`.
+
+**KDE Plasma, kept below windows:**
 
 Wayland apps cannot place their own window, so the position is set with a KDE Plasma window rule. The helper also keeps the overlay below other windows and hides it from the taskbar, pager and Alt-Tab:
 
