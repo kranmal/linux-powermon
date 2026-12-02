@@ -89,6 +89,16 @@ python3 powermon.py                         # try it: asks for your unit rate on
 
 `install.sh` copies the script to `~/.local/bin/powermon`, adds an app-menu entry, and with `--autostart` a login entry. Remove with `./install.sh --uninstall`.
 
+### No sudo, or pip blocked (PEP 668): `setup.sh`
+
+Ubuntu, Debian and Mint block `pip install --user`, and may lack `python3-venv` and `libxcb-cursor0`. `setup.sh` does the whole install without sudo:
+
+```bash
+./setup.sh --autostart --pin bottom-right    # any install.sh / powermon options
+```
+
+It builds a virtual environment in `.venv` (using the pip wheel bundled with a Flatpak runtime if `python3-venv` is missing), installs the requirements, unpacks the distro's `libxcb-cursor0` package into `.venv` if the system lacks it (Debian/Ubuntu-based systems), runs `install.sh` with your options, points the launcher at `.venv`'s Python, and restarts Powermon if it's running. **Re-run it after editing `powermon.py`.** Remove with `./setup.sh --uninstall`.
+
 ## Usage
 
 ```bash
