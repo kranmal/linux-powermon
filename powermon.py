@@ -35,6 +35,7 @@ USAGE_FILE = os.path.join(DATA_DIR, "usage.json")
 BASE_FILE = os.path.join(DATA_DIR, "baseline.json")  # avg wall watts with saver OFF
 DEFAULTS = {"rate": 25.0, "currency": "£", "other_w": 35.0, "psu_eff": 90.0}
 CPU_TDP, CPU_IDLE = 65.0, 10.0  # fallback estimate when no CPU energy sensor
+                                # (TDP is replaced by the CPU's own limit when readable)
 
 
 def load_json(path, default):
@@ -87,6 +88,24 @@ def find_cpu_energy():
     rapl = [f for f in glob.glob("/sys/class/powercap/intel-rapl:?/energy_uj")
             if os.access(f, os.R_OK)]
     return rapl
+
+
+def cpu_power_range(root="/sys/class/powercap"):
+    """(idle W, max W) for the load-based CPU estimate. Max is the CPU's long-term
+    RAPL power limit (its TDP, e.g. 35 W on a laptop chip), which stays readable when
+    the energy counter is root-only; otherwise the 65 W desktop default."""
+    tdp = 0.0
+    for z in sorted(glob.glob(f"{root}/intel-rapl:?")):
+        for n in glob.glob(f"{z}/constraint_*_name"):
+            try:
+                if open(n).read().strip() != "long_term":
+                    continue
+            except OSError:
+                continue
+            tdp += rd(n.replace("_name", "_power_limit_uw"), 0.0) / 1e6
+    if not 5 <= tdp <= 500:
+        return CPU_IDLE, CPU_TDP
+    return min(CPU_IDLE, 0.15 * tdp), tdp
 
 
 def app_icon():
@@ -179,6 +198,7 @@ class Powermon(QWidget):
         self.cpu_files = find_cpu_energy()
         self.gpu_file = find_gpu_power()
         self.cpu_est = not self.cpu_files
+        self.cpu_idle, self.cpu_tdp = cpu_power_range()
         self.hist = deque([0.0] * HIST, maxlen=HIST)
         self.p = {"cpu": 0.0, "gpu": 0.0, "other": 0.0, "dc": 0.0, "wall": 0.0}
         self._e = self._read_energy()
@@ -250,7 +270,7 @@ class Powermon(QWidget):
                 cpu = (e - self._e) / 1e6 / dt
             self._e = e
         if cpu is None:
-            cpu = CPU_IDLE + psutil.cpu_percent() / 100 * (CPU_TDP - CPU_IDLE)
+            cpu = self.cpu_idle + psutil.cpu_percent() / 100 * (self.cpu_tdp - self.cpu_idle)
             if not self.cpu_est and self.p["cpu"]:
                 cpu = self.p["cpu"]  # transient read glitch: keep last good value
         if not self.eco_busy:

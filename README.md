@@ -36,7 +36,7 @@ usage      = wall watts x elapsed time, added up every second (kWh)
 
 | Part | Source | Measured or estimated |
 |------|--------|-----------------------|
-| **CPU** | hwmon `zenergy` energy counter (AMD Ryzen), else Intel RAPL (`/sys/class/powercap`). Power = change in the energy counter / time | **measured**. If neither exists it falls back to a rough model (10 W idle up to 65 W by CPU load) and shows `CPU*` |
+| **CPU** | hwmon `zenergy` energy counter (AMD Ryzen), else Intel RAPL (`/sys/class/powercap`). Power = change in the energy counter / time | **measured**. If neither exists it falls back to a rough model by CPU load and shows `CPU*`: from idle up to the CPU's own long-term power limit (its TDP, read from RAPL, which stays readable when the energy counter is root-only; e.g. 5 W to 35 W on a Mac mini 2011's i5-2415M), else 10 W to 65 W |
 | **GPU** | hwmon `amdgpu` `power1_average` or `power1_input` | **measured** (AMD only; other GPUs show `GPU?` and count as 0 W) |
 | **Other** | a number you set (default 35 W) for motherboard, RAM, drives, fans, USB | **estimated** |
 | **PSU loss** | wall watts minus DC watts, from the PSU efficiency you set (default 90 %) | **estimated** |
