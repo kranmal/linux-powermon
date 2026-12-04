@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Powermon energy-saver helper. Run as root (via pkexec): powermon-saver on|off|status
 
-on  : CPU boost off, governor powersave, max freq = min freq; AMD GPU forced to
+on  : CPU boost off (AMD boost / Intel no_turbo), governor powersave, max freq = min freq; AMD GPU forced to
       lowest DPM level and power cap lowered to its minimum.
 off : restores the values saved by 'on' (state kept in /run, so a reboot resets all).
 Only fixed kernel sysfs paths are touched; saved values are validated before writing.
@@ -44,6 +44,7 @@ def targets():
         t[f"{d}/scaling_governor"] = ("powersave", None)
         t[f"{d}/scaling_max_freq"] = (rd(f"{d}/cpuinfo_min_freq"), rd(f"{d}/cpuinfo_max_freq"))
     t[f"{ROOT}/sys/devices/system/cpu/cpufreq/boost"] = ("0", "1")
+    t[f"{ROOT}/sys/devices/system/cpu/intel_pstate/no_turbo"] = ("1", "0")  # Intel: 1 = turbo off
     seen = set()
     for d in sorted(glob.glob(f"{ROOT}/sys/class/drm/card*/device")):
         card = os.path.basename(os.path.dirname(d))
@@ -97,9 +98,11 @@ def off():
 
 
 def status():
-    gov = rd(f"{ROOT}/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
-    boost = rd(f"{ROOT}/sys/devices/system/cpu/cpufreq/boost")
-    print("on" if gov == "powersave" and boost in ("0", None) else "off")
+    # Max freq pinned to the minimum is what "on" sets; the governor alone is not a signal
+    # (many systems already default to powersave).
+    d = f"{ROOT}/sys/devices/system/cpu/cpu0/cpufreq"
+    mx = rd(f"{d}/scaling_max_freq")
+    print("on" if mx is not None and mx == rd(f"{d}/cpuinfo_min_freq") else "off")
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@ The button runs the helper `powermon-saver` as root through `pkexec` (you get a 
 
 | Setting | Saver ON |
 |---------|----------|
-| CPU boost (`/sys/devices/system/cpu/cpufreq/boost`) | off |
+| CPU boost (`/sys/devices/system/cpu/cpufreq/boost`, or Intel `intel_pstate/no_turbo`) | off |
 | CPU governor (`scaling_governor`) | `powersave` |
 | CPU max frequency (`scaling_max_freq`) | lowest supported |
 | AMD GPU `power_dpm_force_performance_level` | `low` |

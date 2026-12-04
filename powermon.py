@@ -132,9 +132,11 @@ def saver_helper():
 
 
 def eco_active():
-    gov = open_first("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
-    boost = open_first("/sys/devices/system/cpu/cpufreq/boost")
-    return gov == "powersave" and boost in (None, "0")
+    # Saver pins max freq to the minimum. The governor alone says nothing: it is
+    # often "powersave" already (intel_cpufreq), which made the saver look always on.
+    d = "/sys/devices/system/cpu/cpu0/cpufreq"
+    mx = open_first(f"{d}/scaling_max_freq")
+    return mx is not None and mx == open_first(f"{d}/cpuinfo_min_freq")
 
 
 def open_first(path):
@@ -218,7 +220,10 @@ class Powermon(QWidget):
         if demo:
             self.usage = {date.today().isoformat(): 1.84, date.today().strftime("%Y-%m-01"): 39.5}
             self.session_kwh = 0.62
-        self.base = load_json(BASE_FILE, {"wall": 0.0, "n": 0})  # learned "normal" draw
+        # learned "normal" wall draw (saver off) per CPU-load bin: draw depends on load
+        self.base = load_json(BASE_FILE, {})
+        if "bins" not in self.base:  # old single-average format: discard
+            self.base = {"bins": {}}
         self._save_t = time.monotonic()
         self._seen = False
         self.btn_rect = QRectF()
@@ -279,8 +284,15 @@ class Powermon(QWidget):
             if e is not None and self._e is not None and e >= self._e and dt > 0:
                 cpu = (e - self._e) / 1e6 / dt
             self._e = e
+        util = self.util = psutil.cpu_percent()
         if cpu is None:
-            cpu = self.cpu_idle + psutil.cpu_percent() / 100 * (self.cpu_tdp - self.cpu_idle)
+            # Power also falls with clock speed (~f^2 with voltage), so the saver shows up.
+            # Use the hardware max, not psutil's: that one drops to the minimum when the saver caps it.
+            f = psutil.cpu_freq()
+            top = open_first("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")
+            top = float(top) / 1000 if top else (f.max if f else 0)
+            self.fratio = min(1.0, f.current / top) if f and top else 1.0
+            cpu = self.cpu_idle + util / 100 * (self.cpu_tdp - self.cpu_idle) * self.fratio ** 2
             if not self.cpu_est and self.p["cpu"]:
                 cpu = self.p["cpu"]  # transient read glitch: keep last good value
         if not self.eco_busy:
@@ -310,11 +322,11 @@ class Powermon(QWidget):
 
         if self.demo:
             self.eco = True
-            self.base = {"wall": wall + 41.0, "n": 999}
+            self.base = {"bins": {str(self.util_bin(util)): {"wall": wall + 41.0, "n": 999}}}
         elif not self.eco and not self.eco_busy:
-            n = self.base["n"] + 1  # running mean at first, then ~5 min moving average
-            self.base["n"] = n
-            self.base["wall"] += max(1 / n, 0.003) * (wall - self.base["wall"])
+            b = self.base["bins"].setdefault(str(self.util_bin(util)), {"wall": wall, "n": 0})
+            b["n"] += 1  # running mean at first, then ~5 min moving average
+            b["wall"] += max(1 / b["n"], 0.003) * (wall - b["wall"])
         kwh = wall * dt / 3.6e6
         if self.demo:
             self.update()
@@ -331,11 +343,24 @@ class Powermon(QWidget):
         save_json(USAGE_FILE, self.usage)
         save_json(BASE_FILE, self.base)
 
+    @staticmethod
+    def util_bin(util):
+        return min(int(util // 10), 9)
+
     def saved_watts(self):
-        """Watts saved vs the learned normal draw; None until a baseline exists."""
-        if self.base["n"] < 30:
+        """Watts saved vs the learned normal draw at the same CPU load; None until
+        that load level has about 30 s of saver-off data."""
+        if self.cpu_est and not self.demo:
+            # No CPU sensor, so the learned baseline is the same model: compute the saving
+            # directly. Same work at full clock keeps the CPU busy util*r of the time at
+            # full power; now it is busy util at power r^2. Difference = util*r*(1-r)*(tdp-idle).
+            r = getattr(self, "fratio", 1.0)
+            dc = self.util / 100 * r * (1 - r) * (self.cpu_tdp - self.cpu_idle)
+            return dc / (self.cfg["psu_eff"] / 100)
+        b = self.base["bins"].get(str(self.util_bin(getattr(self, "util", 0.0))))
+        if not b or b["n"] < 30:
             return None
-        return max(0.0, self.base["wall"] - self.p["wall"])
+        return max(0.0, b["wall"] - self.p["wall"])
 
     def month_kwh(self):
         prefix = date.today().strftime("%Y-%m")
